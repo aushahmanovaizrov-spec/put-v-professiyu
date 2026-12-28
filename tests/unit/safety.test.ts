@@ -1,0 +1,6 @@
+import { expect, it } from 'vitest';
+import { checkFile } from '../../src/domain/files';
+import { scrub } from '../../src/domain/scrub';
+it('перед отправкой помощнику убираются личные сведения', () => { const x = scrub('П-07 и Ахметова Айгуль Сериковна, Иванов И.И., почта a.b@mail.kz, +7 701 123 45 67, ИИН 900101350123, см. https://x.kz/a. Школа Тестовая.', ['Школа Тестовая']); for (const s of ['П-07', 'Ахметова', 'Иванов', 'mail.kz', '701', '900101350123', 'x.kz', 'Школа Тестовая']) expect(x).not.toContain(s); });
+it('учебный текст при этом сохраняется', () => { const s = 'Ученики называют позицию автора, но не подтверждают её фрагментом текста.'; expect(scrub(s)).toBe(s); });
+it('форматы файлов проверяются по содержимому', () => { const c = (n: string, b: number[]) => { try { return checkFile(n, new Uint8Array(b)).mime; } catch (e: any) { return e.code; } }; expect(c('a.png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1])).toBe('image/png'); expect(c('a.jpg', [0xff, 0xd8, 0xff, 1])).toBe('image/jpeg'); expect(c('a.png', [1, 2, 3])).toBe('file_format'); expect(c('a.docx', [0x50, 0x4b, 3, 4, 0, 0])).toBe('file_format'); expect(c('a.xlsm', [0x50, 0x4b, 3, 4])).toBe('file_type'); expect(c('a.pdf', [])).toBe('file_empty'); });

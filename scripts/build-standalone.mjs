@@ -1,0 +1,13 @@
+/** Собирает демоверсию в один HTML-файл: без сервера и без обращений к сети. */
+import { build } from 'esbuild';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+const out = process.argv[2] || 'public/demo.html'; const fontDir = 'node_modules/@fontsource-variable/noto-sans/files';
+const b64 = (p) => readFileSync(p).toString('base64');
+const ranges = { cyrillic: 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116', 'cyrillic-ext': 'U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F', latin: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD' };
+const faces = Object.entries(ranges).map(([k, u]) => `@font-face{font-family:"Noto Sans Variable";font-style:normal;font-display:swap;font-weight:100 900;src:url(data:font/woff2;base64,${b64(`${fontDir}/noto-sans-${k}-wght-normal.woff2`)}) format("woff2");unicode-range:${u}}`).join('');
+const r = await build({ stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import App from './src/ui/App';createRoot(document.getElementById('root')).render(<App standalone appUrl={${JSON.stringify(process.env.APP_URL || '')}}/>);`, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, minify: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"', global: 'globalThis' }, legalComments: 'none', charset: 'utf8', logLevel: 'warning' });
+const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--').replace(/\uFFFD/g, '\\uFFFD'); const fonts = JSON.stringify({ Regular: b64('public/fonts/NotoSans-Regular.ttf'), Bold: b64('public/fonts/NotoSans-Bold.ttf') });
+const html = `<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Путь в профессию / Мамандыққа жол — демоверсия</title><meta name="claude:search" content="Демоверсия «Путь в профессию / Мамандыққа жол»: интерактивный кабинет сопровождения молодых педагогов на русском и казахском языках с условными данными. Можно переключать роли педагога, наставника, методиста, руководителя и администратора, пройти показ для жюри из шести шагов и сформировать отчёты PDF и XLSX."><meta name="viewport" content="width=device-width,initial-scale=1"><style>${faces}${readFileSync('src/ui/styles.css', 'utf8')}</style></head>
+<body><div id="root"><div class="boot"><p>Загружаем… / Жүктелуде…</p></div></div><script>globalThis.__PVP_FONTS=${fonts};</script><script>${js}</script></body></html>`;
+mkdirSync(out.replace(/[^/]*$/, '') || '.', { recursive: true }); writeFileSync(out, html); console.log(out, `${(Buffer.byteLength(html) / 1048576).toFixed(2)} МБ`);
