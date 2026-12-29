@@ -42,3 +42,5 @@ h1,h2,h3,h4{line-height:1.25;margin:0;text-wrap:balance}h1{font-size:28px}h2{fon
 @media (prefers-reduced-motion:no-preference){.btn,.ladder button,.tile{transition:background-color .15s}}
 @media print{.side,.top,.demobar,.bottom,.toast{display:none}.shell{display:block}}
 @media (min-width:1024px) and (max-width:1279px){.page main>.grid2{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}}
+.withqr{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}@media (min-width:640px){.withqr{grid-template-columns:minmax(0,1fr) 250px;align-items:center;gap:20px}.withqr .qr{width:250px}}
+@media (max-width:639px){.tour>footer{flex-wrap:wrap;gap:8px}.tour .dots{order:-1;flex:1 1 100%;justify-content:center;margin:0}}
