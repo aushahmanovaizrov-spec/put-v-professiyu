@@ -1,0 +1,64 @@
+# Рабочая платформа на одном сервере: приложение, база, HTTPS и резервные копии.
+# Настройки создаёт deploy/install.sh в файле .env. Наружу открыты только порты 80 и 443.
+name: put-v-professiyu
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pvp
+      POSTGRES_USER: pvp
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?запустите deploy/install.sh}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pvp -d pvp"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [inner]
+  app:
+    build: .
+    image: put-v-professiyu:local
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://pvp:${DB_PASSWORD}@db:5432/pvp
+      APP_URL: https://${DOMAIN:?запустите deploy/install.sh}
+      SESSION_SECRET: ${SESSION_SECRET}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      TRUST_PROXY: "1"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [inner, outer]
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app: { condition: service_healthy }
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports: ["80:80", "443:443"]
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    networks: [outer]
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGPASSWORD: ${DB_PASSWORD}
+    volumes: ["./backups:/backups", "./deploy/backup.sh:/backup.sh:ro"]
+    entrypoint: ["sh", "-c", "while true; do sh /backup.sh; sleep 86400; done"]
+    networks: [inner]
+volumes: { db: {}, caddy: {} }
+networks:
+  inner: { internal: true }
+  outer: {}

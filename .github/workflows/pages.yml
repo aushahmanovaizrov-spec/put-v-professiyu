@@ -31,6 +31,7 @@ jobs:
       - run: node scripts/build-standalone.mjs site/index.html
         env:
           APP_URL: ${{ steps.pages.outputs.base_url }}
+          WORK_URL: ${{ vars.WORK_URL }} # адрес рабочей платформы для кнопки «Войти»
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
