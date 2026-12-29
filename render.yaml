@@ -1,0 +1,25 @@
+# Облачный запуск без собственного сервера: приложение на Render, база в Supabase.
+# Порядок действий: docs/Облачный_запуск.md. Значения с sync: false вводятся в панели Render.
+services:
+  - type: web
+    name: put-v-professiyu
+    runtime: node
+    region: frankfurt
+    plan: free
+    branch: main
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start:cloud
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: FIRST_ADMIN_EMAIL
+        sync: false

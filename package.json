@@ -16,7 +16,8 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "admin:create": "tsx scripts/create-admin.ts",
     "demo:html": "node scripts/build-standalone.mjs",
-    "samples": "tsx scripts/make-samples.ts"
+    "samples": "tsx scripts/make-samples.ts",
+    "start:cloud": "tsx scripts/migrate.ts && next start -H 0.0.0.0 -p ${PORT:-3000}"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
