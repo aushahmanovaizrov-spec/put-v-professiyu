@@ -23,6 +23,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils # pdftotext для проверки PDF
       - run: npm run typecheck
       - run: npm run test:unit
       - id: pages
