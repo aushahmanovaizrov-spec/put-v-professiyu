@@ -2,7 +2,7 @@ import type { InstrumentId } from '../content';
 export type Rec = { id: string; rev: number } & Record<string, any>;
 /** Коллекции домена. Каждой соответствует таблица PostgreSQL (src/server/schema.ts). */
 export const COLLECTIONS = [
-  'orgs', 'units', 'years', 'cohorts', 'instruments', 'users', 'roles', 'invites', 'consents',
+  'orgs', 'units', 'years', 'cohorts', 'instruments', 'users', 'roles', 'consents',
   'teachers', 'pairs', 'responses', 'ratings', 'cards', 'routes', 'routeVersions', 'tasks', 'events',
   'observations', 'selfAnalyses', 'diary', 'surveyBallots', 'surveyAnswers', 'initiatives', 'leadership',
   'portfolios', 'materials', 'savedMaterials', 'assignments', 'notifications', 'files', 'importBatches',

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Код приглашения администратора: sh deploy/admin.sh адрес@gmail.com
+# Новый администратор: sh deploy/admin.sh. Логин и временный пароль показываются один раз.
 set -eu
 cd "$(dirname "$0")/.."
-docker compose exec -T app node_modules/.bin/tsx scripts/create-admin.ts --email "${1:?Укажите адрес Google}"
+docker compose exec -T app node_modules/.bin/tsx scripts/create-admin.ts

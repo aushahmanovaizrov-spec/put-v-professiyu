@@ -54,7 +54,7 @@ export function project(s: State, a: Actor): State {
 
   const addUser = (id?: string | null) => { if (id && s.users[id] && !v.users[id]) { const u = s.users[id]; put('users', { id: u.id, rev: u.rev, code: u.code, name: u.name }); } };
   if (a.role === 'admin') {
-    (['orgs', 'units', 'cohorts', 'users', 'roles', 'invites', 'consents', 'materials'] as const).forEach((c) => list(s, c).forEach((r) => put(c, c === 'invites' ? omit(r, ['codeHash']) : r)));
+    (['orgs', 'units', 'cohorts', 'users', 'roles', 'consents', 'materials'] as const).forEach((c) => list(s, c).forEach((r) => put(c, r)));
     // Привязка «пользователь — участник» нужна для ролей; содержимое анкет и дневников администратору не выдаётся.
     list(s, 'teachers').forEach((t) => put('teachers', { id: t.id, rev: t.rev, code: t.code, orgId: t.orgId, cohortId: t.cohortId, userId: t.userId, status: t.status }));
     list(s, 'audit').forEach((r) => put('audit', r));

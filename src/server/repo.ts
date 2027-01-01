@@ -11,12 +11,11 @@ const BY_COHORT: Coll[] = ['responses', 'ratings', 'cards', 'routes', 'routeVers
 export function pickRole(s: State, userId: string, wanted?: string | null): Rec | null {
   const mine = Object.values(s.roles).filter((r) => r.userId === userId && r.status === 'approved'); return mine.find((r) => r.id === wanted) || mine.sort((a, b) => (String(a.approvedAt) < String(b.approvedAt) ? 1 : -1))[0] || null;
 }
-export async function loadState(q: Client, userId: string, wantedRole?: string | null, need: { invites?: boolean; cardsOf?: string } = {}): Promise<{ s: State; role: Rec | null }> {
+export async function loadState(q: Client, userId: string, wantedRole?: string | null, need: { cardsOf?: string } = {}): Promise<{ s: State; role: Rec | null }> {
   const s = emptyState(); for (const c of SHARED) await read(q, s, c);
   const role = pickRole(s, userId, wantedRole); const R = (role?.role || null) as Role | null; const admin = R === 'admin';
   await read(q, s, 'consents', ...(admin ? [] : ['where user_id = $1', [userId]]) as [string?, any[]?]);
   await read(q, s, 'notifications', 'where user_id = $1 order by created_at desc limit 300', [userId]); await read(q, s, 'savedMaterials', 'where user_id = $1', [userId]);
-  if (admin || need.invites) await read(q, s, 'invites');
   if (admin) { await read(q, s, 'audit', 'order by at desc limit 500'); if (need.cardsOf) await read(q, s, 'cards', 'where cohort_id = $1 limit 1', [need.cardsOf]); }
   if (!R || admin) return { s, role };
   const ts = Object.values(s.teachers); const ids = new Set<string>();

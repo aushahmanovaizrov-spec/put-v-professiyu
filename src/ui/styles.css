@@ -45,3 +45,8 @@ h1,h2,h3,h4{line-height:1.25;margin:0;text-wrap:balance}h1{font-size:28px}h2{fon
 .withqr{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}@media (min-width:640px){.withqr{grid-template-columns:minmax(0,1fr) 250px;align-items:center;gap:20px}.withqr .qr{width:250px}}
 @media (max-width:639px){.tour>footer{flex-wrap:wrap;gap:8px}.tour .dots{order:-1;flex:1 1 100%;justify-content:center;margin:0}}
 @media (max-width:1099px){.tour main svg[viewBox]{max-width:100%;height:auto}}
+
+/* Вход и смена пароля */
+form { display: grid; gap: 12px; justify-items: start; }
+form > * { max-width: 100%; }
+form > .wide, form > .field { width: 100%; }

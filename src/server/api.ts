@@ -3,7 +3,7 @@ import { DomainError } from '../domain/types';
 import { checkFile, MAX_FILE } from '../domain/files';
 import { parseJournal } from '../export/parse';
 import { askAi } from './ai';
-import { finishLogin, hmac, logout, same, session, sha, startLogin } from './auth';
+import { changePassword, hashPassword, hmac, login, loginKey, logout, newLogin, same, session, setTemp, tempPassword } from './auth';
 import { cfg, loginReady } from './config';
 import { pool, tx } from './db';
 import { loadState } from './repo';
@@ -14,6 +14,8 @@ const json = (x: unknown, status = 200, h: Record<string, string> = {}) => new R
 const hits = new Map<string, { n: number; till: number }>();
 /** Счётчик в памяти процесса: при нескольких экземплярах нужен общий лимит на прокси. */
 function limit(key: string, max: number, ms = 60000) { const t = Date.now(); if (hits.size > 20000) for (const [k, v] of hits) if (v.till < t) hits.delete(k); const h = hits.get(key); if (!h || h.till < t) { hits.set(key, { n: 1, till: t + ms }); return; } if (++h.n > max) throw new DomainError('rate_limit', {}, 429); }
+/** Подбор пароля: не больше 10 попыток на логин за 15 минут, в том числе для несуществующего логина. */
+const tries = (key: string) => { try { limit('try:' + key, 10, 15 * 60000); } catch { throw new DomainError('login_wait', {}, 429); } };
 export const resetLimits = () => hits.clear();
 function origin(req: Request) { const o = req.headers.get('origin'); const ok = cfg().appUrl ? new URL(cfg().appUrl).origin : new URL(req.url).origin; if (o !== ok) throw new DomainError('forbidden', {}, 403); }
 async function body(req: Request): Promise<any> { if (!(req.headers.get('content-type') || '').startsWith('application/json')) throw new DomainError('bad_value', { field: 'body' }, 415); const s = await req.text(); if (s.length > 1048576) throw new DomainError('bad_value', { field: 'body' }, 413); try { const j = JSON.parse(s); if (j && typeof j === 'object' && !Array.isArray(j)) return j; } catch { /* ниже */ } throw new DomainError('bad_value', { field: 'body' }); }
@@ -26,21 +28,26 @@ const LINK_MS = 5 * 60000;
 
 async function route(req: Request, path: string): Promise<Response> {
   const c = cfg(); const post = req.method === 'POST'; const url = new URL(req.url); if (post) origin(req); const ip = c.trustProxy ? (req.headers.get('x-forwarded-for') || '').split(',').pop()!.trim() : 'all';
-  if (path === 'config' && !post) return json({ google: loginReady(), ai: !!(c.databaseUrl && c.aiKey), appUrl: c.appUrl, database: !!c.databaseUrl });
+  if (path === 'config' && !post) return json({ login: loginReady(), ai: !!(c.databaseUrl && c.aiKey), appUrl: c.appUrl, database: !!c.databaseUrl });
   if (!c.databaseUrl) throw new DomainError('not_found', {}, 404);
   if (path === 'health' && !post) { await pool().query('select 1'); return json({ ok: true }); }
-  if (path === 'auth/google' && !post) { if (!loginReady()) throw new DomainError('not_found', {}, 404); limit('login:' + ip, c.trustProxy ? 20 : 300); return startLogin(); }
-  if (path === 'auth/callback' && !post) { if (!loginReady()) throw new DomainError('not_found', {}, 404); limit('login:' + ip, c.trustProxy ? 20 : 300); return finishLogin(req); }
+  if (path === 'auth/login' && post) {
+    if (!loginReady()) throw new DomainError('not_found', {}, 404); const d = await body(req); limit('login:' + ip, c.trustProxy ? 30 : 300); tries(loginKey(d.login)); const r = await login(req, d); return json({ ok: true, mustChange: r.mustChange }, 200, { 'set-cookie': r.cookie });
+  }
   if (path === 'auth/logout' && post) { const { all } = await body(req); return json({ ok: true }, 200, { 'set-cookie': await logout(req, !!all) }); }
-  const me = await session(req); limit('u:' + me.userId, 400); const role = req.headers.get('x-role');
+  const me = await session(req); limit('u:' + me.userId, 400); if (path === 'auth/password' && post) { const d = await body(req); tries('p:' + me.userId); await changePassword(me, d); return json({ ok: true }); } if (me.mustChange) throw new DomainError('pass_change', {}, 403); // временный пароль ничего не открывает
+  const role = req.headers.get('x-role');
   if (path === 'state' && !post) return json(await getView(me, role));
   if (path === 'command' && post) {
-    const cmd = await body(req); if (BLOCKED.has(cmd.type)) throw new DomainError('unknown_command'); if (cmd.type === 'invite.accept') { limit('invite:' + me.userId, 10); cmd.codeHash = sha(String(cmd.code || '').trim().toUpperCase()); cmd.verifiedEmail = me.email; delete cmd.code; }
+    const cmd = await body(req); if (BLOCKED.has(cmd.type)) throw new DomainError('unknown_command'); const nu = cmd.type === 'account.create';
+    if (nu || cmd.type === 'account.reset') { // пароль показывается один раз и в записи операций не попадает
+      const password = tempPassword(), h = await hashPassword(password); cmd.login = nu ? newLogin(String(cmd.role)) : null; let login = ''; const r = await runCommand(me, role, cmd, async (q, res) => { login = await setTemp(q, res.userId, cmd.login, h); }); return json({ ...r, result: { ...r.result, ...(login ? { login, password } : {}) } });
+    }
     return json(await runCommand(me, role, cmd));
   }
   if (path === 'query' && post) { const { name, p } = await body(req); return json({ result: await runQuery(me, role, String(name), p || {}) }); }
   if (path === 'files' && post) {
-    limit('file:' + me.userId, 20); const { b, m } = await upload(req); const r = await runCommand(me, role, { type: 'file.add', ...m }, async (q, res) => { await q.query('insert into file_blobs (file_id, body) values ($1, $2)', [res.id, Buffer.from(b)]); }); return json({ id: r.result.id, view: r.view });
+    if (!c.files) throw new DomainError('files_off', {}, 403);    limit('file:' + me.userId, 20); const { b, m } = await upload(req); const r = await runCommand(me, role, { type: 'file.add', ...m }, async (q, res) => { await q.query('insert into file_blobs (file_id, body) values ($1, $2)', [res.id, Buffer.from(b)]); }); return json({ id: r.result.id, view: r.view });
   }
   if (path === 'files/link' && post) { const { id } = await body(req); await allowedFile(me.userId, role, String(id)); const e = Date.now() + LINK_MS; const q = new URLSearchParams({ e: String(e), r: role || '', s: hmac(`file:${id}:${me.userId}:${role || ''}:${e}`) }); return json({ url: `/api/files/${encodeURIComponent(id)}?${q}` }); }
   if (path.startsWith('files/') && !post) {

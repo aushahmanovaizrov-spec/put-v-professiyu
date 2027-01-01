@@ -1,14 +1,13 @@
 import { closePool, pool } from '../../src/server/db';
 import { handle, resetLimits } from '../../src/server/api';
-import { adminInvite } from '../../src/server/first-admin';
-import { sha } from '../../src/server/auth';
+import { newAdmin } from '../../src/server/first-admin';
 import { migrate } from '../../src/server/migrate';
-import { startOidc, type Person } from './oidc';
 import { startPg } from './pg';
 export const APP = 'https://app.test';
 export async function startWork() {
-  const db = await startPg(); const oidc = await startOidc(); Object.assign(process.env, { DATABASE_URL: db.url, APP_URL: APP, SESSION_SECRET: 'x'.repeat(40), GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret', OIDC_ISSUER: oidc.box.issuer, ANTHROPIC_API_KEY: '' }); await migrate(); return { oidc, stop: async () => { await closePool(); await oidc.stop(); await db.stop(); } };
+  const db = await startPg(); Object.assign(process.env, { DATABASE_URL: db.url, APP_URL: APP, SESSION_SECRET: 'x'.repeat(40), ANTHROPIC_API_KEY: '' }); await migrate(); return { stop: async () => { await closePool(); await db.stop(); } };
 }
+export interface Access { login: string; password: string }
 /** Клиент ведёт себя как браузер: хранит cookie и отправляет Origin. */
 export class Agent {
   jar = new Map<string, string>(); role = '';
@@ -19,7 +18,11 @@ export class Agent {
   async api(path: string, body?: any) { const r = await this.raw(path, body === undefined ? {} : { method: 'POST', body }); const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error.code), { code: j.error.code, status: r.status, params: j.error.params }); return j; }
   cmd(type: string, p: any = {}) { return this.api('/api/command', { type, opId: crypto.randomUUID(), ...p }); }
   async state() { return (await this.api('/api/state')).state; }
-  async login(oidc: Awaited<ReturnType<typeof startOidc>>, p: Person) { const a = await this.raw('/api/auth/google'); oidc.box.next = p; const b = await fetch(a.headers.get('location')!, { redirect: 'manual' }); return this.raw(b.headers.get('location')!); }
+  login(login: string, password: string) { return this.api('/api/auth/login', { login, password }) as Promise<{ mustChange: boolean }>; }
+  /** Первый вход: временный пароль, свой пароль, согласие. */
+  async first(x: Access) { this.access = { login: x.login, password: 'Свой-пароль-9137' }; await this.login(x.login, x.password); await this.api('/api/auth/password', { old: x.password, next: this.access.password }); await this.cmd('consent.give'); return this; }
+  access: Access = { login: '', password: '' };
 }
-export const invite = async (admin: Agent, p: any) => { const code = 'C' + Math.random().toString(36).slice(2, 12).toUpperCase(); await admin.cmd('invite.create', { ...p, codeHash: sha(code) }); return code; };
-export { adminInvite, pool, resetLimits };
+/** Администратор создаёт учётную запись и получает логин с временным паролем. */
+export const account = async (admin: Agent, p: any): Promise<Access & { userId: string; code: string }> => (await admin.cmd('account.create', { experience: p.role === 'teacher' ? 1 : undefined, ...p })).result;
+export { newAdmin, pool, resetLimits };

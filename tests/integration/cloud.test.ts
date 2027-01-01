@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { cfg } from '../../src/server/config';
 import { connection } from '../../src/server/db';
-import { firstAdmin } from '../../src/server/first-admin';
+import { seedAdmin } from '../../src/server/first-admin';
 import { Agent, pool, startWork } from '../support/work';
 let w: Awaited<ReturnType<typeof startWork>>; beforeAll(async () => { w = await startWork(); }, 60000); afterAll(async () => { await w.stop(); });
-it('первый администратор: при новом запуске действует только последний код, после входа код не создаётся', async () => {
-  const a = await firstAdmin('admin@example.org'), b = await firstAdmin('admin@example.org'); expect(a).not.toBe(b); expect((await pool().query("select count(*)::int n from invites where data->>'role' = 'admin'")).rows[0].n).toBe(1);
-  const x = new Agent(); await x.login(w.oidc, { sub: 'a', email: 'admin@example.org', name: '' }); await x.cmd('consent.give'); await expect(x.cmd('invite.accept', { code: a })).rejects.toThrow('invite_invalid'); await x.cmd('invite.accept', { code: b }); expect(await firstAdmin('admin@example.org')).toBeNull();
+it('первый администратор: пароль из настроек применяется один раз, новое значение восстанавливает доступ', async () => {
+  const P = 'Пароль-из-Render-1', Q = 'Пароль-из-Render-2'; await expect(seedAdmin('короткий')).rejects.toThrow('ADMIN_PASSWORD'); expect(await seedAdmin(P)).toBe('created'); expect(await seedAdmin(P)).toBe('same');
+  const x = await new Agent().first({ login: 'admin', password: P }); expect((await x.api('/api/state')).me.role).toBe('admin'); expect(await seedAdmin(P)).toBe('same'); await x.state(); expect((await new Agent().login('admin', x.access.password)).mustChange).toBe(false);
+  expect(await seedAdmin(Q)).toBe('reset'); await expect(x.state()).rejects.toThrow('session'); expect((await new Agent().login('admin', Q)).mustChange).toBe(true); expect((await pool().query('select count(*)::int n from accounts')).rows[0].n).toBe(1);
 });
 it('все таблицы, включая служебную, закрыты для открытого API облачной базы', async () => { expect((await pool().query("select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and relkind = 'r' and not relrowsecurity")).rows).toEqual([]); });
 it('подключение к Supabase всегда проверяет сертификат', () => {

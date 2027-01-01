@@ -17,9 +17,9 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
-      - key: GOOGLE_CLIENT_ID
+      # Временный пароль администратора (логин admin), не короче 10 знаков.
+      - key: ADMIN_PASSWORD
         sync: false
-      - key: GOOGLE_CLIENT_SECRET
-        sync: false
-      - key: FIRST_ADMIN_EMAIL
-        sync: false
+      # Загрузка файлов на время пробы отключена.
+      - key: FILES
+        value: "0"

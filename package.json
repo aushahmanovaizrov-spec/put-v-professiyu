@@ -22,7 +22,6 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
     "exceljs": "^4.4.0",
-    "jose": "^6.3.1",
     "jszip": "^3.10.2",
     "next": "^16.5.3",
     "pdfmake": "^0.3.16",

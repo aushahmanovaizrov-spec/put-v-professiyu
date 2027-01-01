@@ -48,7 +48,7 @@ export const handlers: Record<string, Handler> = {
   // ---------- Учётная запись ----------
   'profile.save'(t, p) {
     const u = t.must('users', t.actor.userId); const patch: any = { ...u };
-    if (p.locale) patch.locale = oneOf(p.locale, ['ru', 'kk'], 'locale'); if (p.name !== undefined) patch.name = str(p.name, 'name', 120);
+    if (p.locale) patch.locale = oneOf(p.locale, ['ru', 'kk'], 'locale'); 
     t.put('users', patch);
     if (p.teacher) {
       const me = myself(t); const c = t.must('cohorts', me.cohortId); const exp = Number(p.teacher.experience);
@@ -73,16 +73,10 @@ export const handlers: Record<string, Handler> = {
     t.put('roles', { userId: t.actor.userId, role, orgId: org.id, status: 'requested', requestedAt: t.actor.now, comment: str(p.comment, 'comment', 500) });
     t.list('roles', (r) => r.role === 'admin' && r.status === 'approved').forEach((r) => t.notify(r.userId, 'role_request', { type: 'admin', id: 'requests' }));
   },
-  'invite.accept'(t, p) {
-    const inv = t.one('invites', (i) => i.codeHash === p.codeHash && !i.usedBy); if (!inv || inv.expires < t.actor.today) throw bad('invite_invalid');
-    if (inv.email && inv.email.toLowerCase() !== String(p.verifiedEmail || '').toLowerCase()) throw bad('invite_email');
-    t.put('invites', { ...inv, usedBy: t.actor.userId, usedAt: t.actor.now });
-    grantRole(t, { userId: t.actor.userId, role: inv.role, orgId: inv.orgId, unitId: inv.unitId, cohortIds: inv.cohortIds, code: inv.teacherCode }, inv.byId);
-  },
   'role.approve'(t, p) {
     allow(t, 'admin'); const r = t.must('roles', p.id); if (r.status !== 'requested') throw bad('bad_state');
     t.put('roles', { ...r, status: 'rejected', replaced: true });
-    grantRole(t, { userId: r.userId, role: r.role, orgId: r.orgId, unitId: p.unitId || null, cohortIds: p.cohortIds, code: p.code }, t.actor.userId);
+    grantRole(t, { userId: r.userId, role: r.role, orgId: r.orgId, unitId: p.unitId || null, cohortIds: p.cohortIds, code: p.code, experience: experienceOf(t, r.role, p) }, t.actor.userId);
   },
   'role.reject'(t, p) { allow(t, 'admin'); const r = t.must('roles', p.id); if (r.status !== 'requested') throw bad('bad_state'); t.put('roles', { ...r, status: 'rejected' }); t.audit('role.reject', 'role', r.id); t.notify(r.userId, 'role_rejected', null); },
   'role.revoke'(t, p) {
@@ -90,14 +84,20 @@ export const handlers: Record<string, Handler> = {
     if (r.role === 'admin' && t.list('roles', (x) => x.role === 'admin' && x.status === 'approved').length < 2) throw bad('last_admin');
     t.put('roles', { ...r, status: 'revoked', revokedAt: t.actor.now, revokedBy: t.actor.userId, reason: str(p.reason, 'reason', 500, true) }); t.audit('role.revoke', 'role', r.id, { role: r.role });
   },
-  'invite.create'(t, p) {
-    allow(t, 'admin'); const role = oneOf(p.role, ROLES, 'role'); if (role !== 'admin' && !p.unitId) t.must('orgs', p.orgId);
-    if (['teacher', 'methodist'].includes(role) && !strList(p.cohortIds).length) throw bad('required', { field: 'cohort' });
-    strList(p.cohortIds).forEach((id) => t.must('cohorts', id));
-    const inv = t.put('invites', { role, orgId: p.orgId || null, unitId: p.unitId || null, cohortIds: strList(p.cohortIds), email: str(p.email, 'email', 200) || null, teacherCode: str(p.teacherCode, 'teacherCode', 20) || null, codeHash: str(p.codeHash, 'code', 200, true), expires: addDays(t.actor.today, 14), byId: t.actor.userId });
-    t.audit('invite.create', 'invite', inv.id, { role }); return { id: inv.id };
+  /** Учётная запись без имени и почты: роль, место работы и условный код. Логин и временный пароль выдаёт сервер. */
+  'account.create'(t, p) {
+    allow(t, 'admin'); const u = t.put('users', { code: '', login: str(p.login, 'login', 40) || null, locale: 'ru', createdAt: t.actor.now });
+    grantRole(t, { ...scopeFor(t, p), userId: u.id }, t.actor.userId); t.audit('account.create', 'user', u.id); return { userId: u.id, code: t.must('users', u.id).code };
   },
-  'invite.cancel'(t, p) { allow(t, 'admin'); const i = t.must('invites', p.id); if (i.usedBy) throw bad('bad_state'); t.del('invites', i.id); t.audit('invite.cancel', 'invite', i.id); },
+  'role.add'(t, p) {
+    allow(t, 'admin'); const u = t.must('users', p.userId); const g = scopeFor(t, p);
+    if (t.one('roles', (r) => r.userId === u.id && r.role === g.role && r.status === 'approved' && (g.role === 'teacher' ? (r.cohortIds || []).includes(g.cohortIds[0]) : r.orgId === g.orgId && r.unitId === g.unitId && JSON.stringify(r.cohortIds || []) === JSON.stringify(g.cohortIds)))) throw bad('duplicate');
+    grantRole(t, { ...g, userId: u.id }, t.actor.userId); return { userId: u.id, code: t.must('users', u.id).code };
+  },
+  /** Новый временный пароль. Человек узнаёт об этом из уведомления: доступ не меняется незаметно. */
+  'account.reset'(t, p) {
+    allow(t, 'admin'); const u = t.must('users', p.userId); if (u.id === t.actor.userId) throw deny(); t.audit('account.reset', 'user', u.id); t.notify(u.id, 'password_reset', null); return { userId: u.id, code: u.code };
+  },
   'org.save'(t, p) {
     allow(t, 'admin'); const old = p.id ? t.must('orgs', p.id) : null; t.fresh(old, p.rev); const tz = str(p.tz || 'Asia/Almaty', 'tz', 60);
     try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { throw bad('bad_value', { field: 'tz' }); }
@@ -403,12 +403,24 @@ function saveRating(t: Tx, p: Command, submit: boolean) {
 }
 const PREFIX: Record<Role, string> = { teacher: 'П', mentor: 'Н', methodist: 'М', head: 'Р', admin: 'А' };
 const freeCode = (prefix: string, used: Set<string>) => { let n = 1; while (used.has(`${prefix}-${String(n).padStart(2, '0')}`)) n++; return `${prefix}-${String(n).padStart(2, '0')}`; };
-export function grantRole(t: Tx, g: { userId: string; role: Role; orgId?: string | null; unitId?: string | null; cohortIds?: string[]; code?: string | null }, byId: string) {
+/** У педагога обязательны школа, набор и стаж. */
+function experienceOf(t: Tx, role: Role, p: any): number | null {
+  if (role !== 'teacher') return null; const c = t.must('cohorts', strList(p.cohortIds)[0]); if (p.experience === '' || p.experience == null) throw bad('required', { field: 'experience' });
+  const n = Number(p.experience), max = c.experienceMax ?? 5; if (!Number.isInteger(n) || n < 0 || n > max) throw bad('experience_range', { max }); return n;
+}
+function scopeFor(t: Tx, p: any) {
+  const role = oneOf(p.role, ROLES, 'role'); const cohortIds = ['teacher', 'methodist'].includes(role) ? strList(p.cohortIds) : []; const unitId = role === 'head' && p.unitId ? t.must('units', p.unitId).id : null;
+  if (role !== 'admin' && !unitId && !p.orgId) throw bad('required', { field: 'org' }); const orgId = role === 'admin' ? null : p.orgId ? t.must('orgs', p.orgId).id : null;
+  if (['teacher', 'methodist'].includes(role) && !cohortIds.length) throw bad('required', { field: 'cohort' }); const cs = cohortIds.map((id) => t.must('cohorts', id));
+  if (role === 'teacher' && !cs[0].orgIds.includes(orgId)) throw bad('bad_value', { field: 'org' });
+  return { role, orgId, unitId, cohortIds, code: str(p.teacherCode, 'teacherCode', 20) || null, experience: experienceOf(t, role, p) };
+}
+export function grantRole(t: Tx, g: { userId: string; role: Role; orgId?: string | null; unitId?: string | null; cohortIds?: string[]; code?: string | null; experience?: number | null }, byId: string) {
   const cohortIds = strList(g.cohortIds);
   if (g.role === 'teacher') {
     const c = t.must('cohorts', cohortIds[0]); const code = (g.code || '').toUpperCase(); const ex = code ? t.one('teachers', (x) => x.cohortId === c.id && x.code === code) : null;
     if (ex?.userId && ex.userId !== g.userId) throw bad('code_taken');
-    t.put('teachers', { ...(ex || { code: code || freeCode('П', new Set(t.list('teachers', (x) => x.cohortId === c.id).map((x) => x.code))), cohortId: c.id, orgId: g.orgId, yearId: c.yearId, subjects: [], lang: 'ru', experience: 0 }), userId: g.userId, status: 'active' });
+    t.put('teachers', { ...(ex || { code: code || freeCode('П', new Set(t.list('teachers', (x) => x.cohortId === c.id).map((x) => x.code))), cohortId: c.id, orgId: g.orgId, yearId: c.yearId, subjects: [], lang: 'ru', experience: 0 }), ...(g.experience == null ? {} : { experience: g.experience }), userId: g.userId, status: 'active' });
   }
   if (g.role === 'methodist' && !cohortIds.length && !g.orgId) throw bad('required', { field: 'cohort' });
   const u = t.must('users', g.userId); // условный код пользователя: в интерфейсе и отчётах он заменяет почту

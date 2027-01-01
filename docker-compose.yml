@@ -26,8 +26,7 @@ services:
       DATABASE_URL: postgresql://pvp:${DB_PASSWORD}@db:5432/pvp
       APP_URL: https://${DOMAIN:?запустите deploy/install.sh}
       SESSION_SECRET: ${SESSION_SECRET}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      FILES: ${FILES:-1}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
       TRUST_PROXY: "1"
