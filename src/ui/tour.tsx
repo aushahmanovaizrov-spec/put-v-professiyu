@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState , type ReactNode } from 'react';
 import * as C from '../domain/calc';
 import { CONTENT } from '../content';
 import { buildSeed, DEMO_NOW, DEMO_TODAY } from '../demo/seed';
-import { TOUR_KK } from '../demo/tour-kk';
+import { localize } from '../demo/kk';
 import { project, query } from '../domain/engine';
 import { cardResult, currentCard } from '../domain/logic';
 import { PERIODS, type Actor, type Role } from '../domain/types';
@@ -17,7 +17,7 @@ const actor = (role: Role, userId: string): Actor => ({ userId, role, roleId: 'r
 export function Tour({ onDemo, onReport, qr }: { onDemo: () => void; onReport: () => void; qr: string }) {
   const { t, l, go, setLocale } = useApp(); const [i, set] = useState(0); const root = useRef<HTMLDivElement>(null); const [w, setW] = useState(700);
   const D = useMemo(() => { const s = buildSeed(); const T = project(s, actor('teacher', 'u-t07')), M = project(s, actor('mentor', 'u-m07')); const sum = query(s, actor('head', 'u-head'), 'summary', {}) as Summary; return { T, M, sum, as: project(s, actor('head', 'u-head')).assignments['as-2'] }; }, []);
-  const q = (x: string) => (l === 'kk' ? x.split('\n').map((y) => TOUR_KK[y] ?? y).join('\n') : x); const go2 = (n: number) => { set(Math.max(0, Math.min(5, n))); root.current?.scrollTo(0, 0); };
+  const q = (x: string) => localize(x, l); const go2 = (n: number) => { set(Math.max(0, Math.min(5, n))); root.current?.scrollTo(0, 0); };
   useEffect(() => { const k = (e: KeyboardEvent) => { if (['ArrowRight', 'PageDown'].includes(e.key)) set((x) => Math.min(5, x + 1)); if (['ArrowLeft', 'PageUp'].includes(e.key)) set((x) => Math.max(0, x - 1)); }; addEventListener('keydown', k); const ro = new ResizeObserver(() => { const c = root.current?.clientWidth || 700; setW(c >= 1100 ? Math.round(((Math.min(1400, c) - 48 - 40) * 0.54) / 1.35) : Math.min(860, c - 48)); }); ro.observe(root.current!); return () => { removeEventListener('keydown', k); ro.disconnect(); }; }, []);
   const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else root.current?.requestFullscreen?.().catch(() => {}); };
   const nd = D.T.responses['needs-t07'], m = C.blockMeans('needs', nd.answers), bl = CONTENT[l].needs.blocks; const a = D.T.tasks['task-07-a'], a2 = D.M.tasks['task-07-a']; const di = D.T.diary['diary-07'], ini = D.T.initiatives['in-07']; const pts = PERIODS.map((p) => { const c = currentCard(D.T, 't07', p); return { p, c, r: cardResult(D.T, c)! }; }); const Ver = ({ x }: { x: any }) => <article className="ver"><h4>{t('c.version')} {x.v} <small>{fmtDate(x.at, l)}</small></h4><p className="pre">{q(x.text)}</p></article>;
